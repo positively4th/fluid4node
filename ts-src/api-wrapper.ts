@@ -1,14 +1,20 @@
-import ffi from "ffi-napi";
-import ref from "ref-napi";
+import koffi from "koffi";
 
-export const char_ptr = ffi.types.CString;
-export const void_ptr = ref.refType(ffi.types.void);
-const fluid_settings_t = ref.refType(ffi.types.void);
-const fluid_synth_t = ref.refType(ffi.types.void);
-const fluid_audio_driver_t = ref.refType(ffi.types.void);
-const fluid_settings_foreach_option_t = ref.refType(ffi.types.void);
+export const char_ptr = "const char *";
+export const void_ptr = "void *";
+const fluid_settings_t = void_ptr;
+const fluid_synth_t = void_ptr;
+const fluid_audio_driver_t = void_ptr;
 
-export const libSpec = {
+/**
+ * Callback type for fluid_settings_foreach_option:
+ * void (*)(void *data, const char *name, const char *option)
+ */
+export const fluid_settings_foreach_option_t = koffi.pointer(
+  koffi.proto("void fluid_settings_foreach_option_t(void *data, const char *name, const char *option)")
+);
+
+export const libSpec: { [name: string]: [any, any[]] } = {
   new_fluid_settings: [fluid_settings_t, []],
   delete_fluid_settings: ["void", [fluid_settings_t]],
   fluid_settings_setstr: ["int", [fluid_settings_t, char_ptr, char_ptr]],
@@ -34,6 +40,20 @@ export const libSpec = {
   ],
 };
 
+/**
+ * Loads the native library at libPath and binds every function in libSpec.
+ * Throws if the library or any function cannot be found.
+ */
+export function loadLib(libPath: string): FluidSynthLib {
+  const native = koffi.load(libPath);
+  const lib = {} as { [name: string]: Function };
+  for (const name of Object.keys(libSpec)) {
+    const [ret, args] = libSpec[name];
+    lib[name] = native.func(name, ret, args);
+  }
+  return lib as unknown as FluidSynthLib;
+}
+
 const FLUID_FAILED = -1;
 const FLUID_OK = 0;
 export type FLUID_OUTCOME = typeof FLUID_FAILED | typeof FLUID_OK;
@@ -53,7 +73,7 @@ export interface FluidSynthLib {
   ) => FLUID_OUTCOME;
   new_fluid_synth: (settings: any) => any;
   delete_fluid_synth: (synth: any) => FLUID_OUTCOME;
-  new_fluid_audio_driver: () => any;
+  new_fluid_audio_driver: (settings: any, synth: any) => any;
   delete_fluid_audio_driver: (driver: any) => void;
   fluid_synth_sfload: (synth: any, sfPath: string, key: 0) => FLUID_OUTCOME;
   fluid_synth_sfunload: (

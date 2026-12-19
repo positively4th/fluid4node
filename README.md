@@ -6,6 +6,11 @@ Install with:
 
 `npm i fluid4node`
 
+Requirements:
+
+- Node.js 20 or newer. The native calls go through [koffi](https://koffi.dev), which ships prebuilt binaries, so no compiler or `node-gyp` is needed.
+- The FluidSynth shared library. On Linux the library first tries the system's `libfluidsynth.so.3` and `libfluidsynth.so.2`, then falls back to the bundled `libfluidsynth.so.1`. Install it with your package manager, for example `apt install libfluidsynth3` or `dnf install fluidsynth-libs`.
+
 See the file `test.js` for an example of how to use the library, once installed.
 
 ## Using the library

@@ -1,7 +1,6 @@
 import os from "os";
 import path from "path";
-import ffi from "ffi-napi";
-import { libSpec, void_ptr, char_ptr, FluidSynthLib } from "./api-wrapper";
+import { loadLib, FluidSynthLib } from "./api-wrapper";
 import { debug as d } from "debug";
 
 const debug = d("fluid4node");
@@ -13,17 +12,28 @@ const FLUID_FAILED = -1;
 const specByOSType = {
   Linux: {
     drivers: ["jack", "alsa", "pulseaudio", "alsa_raw", "alsa_seq"],
-    libs: ["../libs/linux/libfluidsynth.so.1"],
+    libs: [
+      "libfluidsynth.so.3",
+      "libfluidsynth.so.2",
+      "../libs/linux/libfluidsynth.so.1",
+      "libfluidsynth.so.1",
+    ],
   },
   Darwin: {
     drivers: ["coreaudio"],
-    libs: ["../libs/darwin/libfluidsynth.2.3.5.dylib"],
+    libs: [
+      "libfluidsynth.3.dylib",
+      "/opt/homebrew/lib/libfluidsynth.3.dylib",
+      "/usr/local/lib/libfluidsynth.3.dylib",
+      "../libs/darwin/libfluidsynth.2.3.5.dylib",
+    ],
   },
   Windows_NT: {
     drivers: ["dsound", "winmidi"],
     libs: [
       "../libs/win/libfluidsynth64.dll",
       "../libs/win/libfluidsynth32.dll",
+      "libfluidsynth-3.dll",
       "libfluidsynth.dll",
     ],
   },
@@ -82,17 +92,26 @@ export = (spec: Partial<Spec> = {}) => {
     return path.resolve(normalizedPath);
   }
 
+  /**
+   * A bare library name (no directory part) is left to the system loader's
+   * search path; anything else is resolved like other paths.
+   */
+  function processLibPath(_path: string) {
+    return path.basename(_path) === _path ? _path : processPath(_path);
+  }
+
   function initLib(libs: string[]): FluidSynthLib {
     const failedLibs = {} as { [libPath: string]: string };
     var i = 0;
     var lib;
     while (i < libs.length && !lib) {
-      const path = processPath(libs[i++]);
-      debug(`Using driver found at ${path}`);
+      const path = processLibPath(libs[i++]);
+      debug(`Trying native library ${path}`);
       try {
-        lib = ffi.Library(path, libSpec);
+        lib = loadLib(path);
+        debug(`Using native library ${path}`);
       } catch (e) {
-        failedLibs[path] = e.message;
+        failedLibs[path] = (e as Error).message;
       }
     }
     if (!lib) {
@@ -110,14 +129,12 @@ export = (spec: Partial<Spec> = {}) => {
       settings,
       "audio.driver",
       null,
-      ffi.Callback(
-        "void",
-        [void_ptr, char_ptr, char_ptr],
-        (_data: any, _name: any, option: string) => (driverMask[option] = true)
-      )
+      (_data: any, _name: any, option: string) => {
+        driverMask[option] = true;
+      }
     );
 
-    const failedDrivers = {} as { [driverName: string]: "Masked" };
+    const failedDrivers = {} as { [driverName: string]: any };
 
     var i = 0;
     while (i < drivers.length) {
@@ -129,10 +146,10 @@ export = (spec: Partial<Spec> = {}) => {
       try {
         lib.fluid_settings_setstr(settings, "audio.driver", drv);
         const driver = lib.new_fluid_audio_driver(settings, synth);
-        if (driver.address()) {
+        if (driver) {
           return driver;
         }
-        failedDrivers[drv] = driver;
+        failedDrivers[drv] = "Failed to create audio driver";
       } catch (e) {
         failedDrivers[drv] = e;
       }
@@ -196,11 +213,12 @@ export = (spec: Partial<Spec> = {}) => {
     noteOff: (chan: number, key: number) =>
       lib.fluid_synth_noteoff(synth, chan, key),
     destroy: () => {
+      // FluidSynth requires the audio driver to go before the synth it renders.
+      lib.delete_fluid_audio_driver(driver);
       for (var key in soundFonts) {
         lib.fluid_synth_sfunload(synth, soundFonts[key], 0);
       }
       lib.delete_fluid_synth(synth);
-      lib.delete_fluid_audio_driver(driver);
       lib.delete_fluid_settings(settings);
     },
   };
