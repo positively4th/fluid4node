@@ -13,6 +13,7 @@
     "test": "test"
   },
   "scripts": {
+    "prepare": "tsc",
     "prepublishOnly": "tsc",
     "build": "tsc",
     "test": "tsc && DEBUG=fluid4node node test.js"
